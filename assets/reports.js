@@ -1118,6 +1118,18 @@
         R.signingIn = false;
         refresh();
       },
+      error_callback: (err) => {
+        const silent = R.silentLogin;
+        R.silentLogin = false;
+        R.signingIn = false;
+        refresh();
+        if (!silent) {
+          A.toast(
+            err && err.type === "popup_closed" ? "Bạn đã đóng cửa sổ Google." : "Không mở được hộp thoại Google.",
+            "error"
+          );
+        }
+      },
     });
     return R.tokenClient;
   }
@@ -1149,6 +1161,14 @@
     R.silentLogin = true;
     R.signingIn = true;
     refresh();
+    /* GIS có thể không gọi callback khi bị chặn — trả nút về trạng thái bấm được. */
+    window.setTimeout(() => {
+      if (R.silentLogin) {
+        R.silentLogin = false;
+        R.signingIn = false;
+        refresh();
+      }
+    }, 6000);
     try {
       client.requestAccessToken({ prompt: "none" });
     } catch (err) {
