@@ -768,7 +768,13 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // Các route xác thực Google phải mở trước cổng mã để bạn bè nhận link có thể tự đăng nhập.
   if (path === "/api/auth/me" && request.method === "GET") {
     const user = await readUser(request, env);
-    return user ? json({ ok: true, email: user.email, name: user.name, picture: user.picture }) : json({ ok: false }, 401);
+    if (!user) return json({ ok: false }, 401);
+    // Gia hạn phiên trượt: người dùng đang dùng thường xuyên không bị khoá giữa chừng.
+    return json(
+      { ok: true, email: user.email, name: user.name, picture: user.picture },
+      200,
+      { "set-cookie": await userCookie(env, user) }
+    );
   }
 
   if (path === "/api/auth/google" && request.method === "POST") {

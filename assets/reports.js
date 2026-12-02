@@ -64,6 +64,8 @@
     focusFilter: "all",
     sync: "idle",
     signingIn: false,
+    silentLogin: false,
+    silentTried: false,
     tokenClient: null,
     sse: null,
     refreshTimer: null,
@@ -683,8 +685,10 @@
         subscribe();
         autoAdvance();
       } catch (err) {
-        if (err.status === 401) R.needCode = true;
-        else A.toast(err.message || "Không tải được báo cáo.", "error");
+        if (err.status === 401) {
+          R.needCode = true;
+          maybeSilentRelogin();
+        } else A.toast(err.message || "Không tải được báo cáo.", "error");
       }
     }
     startClock();
@@ -766,7 +770,10 @@
     } catch (err) {
       R.sync = "error";
       updateSyncBadge();
-      if (err.status === 401) R.needCode = true;
+      if (err.status === 401) {
+        R.needCode = true;
+        maybeSilentRelogin();
+      }
       throw err;
     }
   }
@@ -1081,10 +1088,12 @@
       client_id: GOOGLE_CLIENT_ID,
       scope: "openid email profile",
       callback: async (response) => {
+        const silent = R.silentLogin;
+        R.silentLogin = false;
         if (!response || !response.access_token) {
           R.signingIn = false;
           refresh();
-          A.toast("Google không trả về quyền truy cập.", "error");
+          if (!silent) A.toast("Google không trả về quyền truy cập.", "error");
           return;
         }
         try {
@@ -1095,6 +1104,7 @@
           });
           R.codeRequired = false;
           R.needCode = false;
+          R.silentTried = false;
           R.loaded = false;
           await loadData();
           subscribe();
@@ -1130,6 +1140,24 @@
     }
   }
 
+  /* Thử lấy lại phiên Google không tương tác một lần; thất bại thì cổng khoá hiện nút đăng nhập lại. */
+  function maybeSilentRelogin() {
+    if (R.silentTried || !R.user || !googleReady()) return;
+    R.silentTried = true;
+    const client = ensureTokenClient();
+    if (!client) return;
+    R.silentLogin = true;
+    R.signingIn = true;
+    refresh();
+    try {
+      client.requestAccessToken({ prompt: "none" });
+    } catch (err) {
+      R.silentLogin = false;
+      R.signingIn = false;
+      refresh();
+    }
+  }
+
   async function signOut() {
     try {
       await jfetch("/api/auth/logout", { method: "POST" });
@@ -1148,6 +1176,8 @@
     R.detailId = null;
     R.needCode = false;
     R.codeRequired = false;
+    R.silentTried = false;
+    R.silentLogin = false;
     if (R.detailOverlay) A.closeOverlay(R.detailOverlay);
     R.loaded = false;
     refresh();
@@ -1174,6 +1204,17 @@
   }
 
   function renderCodeGate() {
+    /* Đã biết tài khoản Google mà phiên hết hạn: cho đăng nhập lại, không bắt nhập mã khách. */
+    if (R.user && R.user.email) {
+      return `<section class="rp-gate card">
+        <div class="rp-gate-icon">${A.icon("alert")}</div>
+        <h2>Phiên đăng nhập đã hết hạn</h2>
+        <p>Kho báo cáo của <strong>${esc(R.user.email)}</strong> đang được khoá để bảo vệ dữ liệu. Bấm đăng nhập lại bằng Google — dữ liệu vẫn nguyên vẹn.</p>
+        <div class="rp-gate-form">
+          <button class="btn btn-accent" type="button" data-rp="signin"${R.signingIn ? " disabled" : ""}>${A.icon("users")} ${R.signingIn ? "Đang đăng nhập…" : "Đăng nhập lại bằng Google"}</button>
+        </div>
+      </section>`;
+    }
     return `<section class="rp-gate card">
       <div class="rp-gate-icon">${A.icon("alert")}</div>
       <h2>Kho báo cáo đang khoá</h2>
@@ -2823,8 +2864,10 @@
       startClock();
       autoAdvance();
     } catch (err) {
-      if (err.status === 401) R.needCode = true;
-      else A.toast(err.message || "Không tải được báo cáo.", "error");
+      if (err.status === 401) {
+        R.needCode = true;
+        maybeSilentRelogin();
+      } else A.toast(err.message || "Không tải được báo cáo.", "error");
     }
     R.loading = false;
     refresh();
