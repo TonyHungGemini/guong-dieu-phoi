@@ -370,7 +370,7 @@
 
   /* ---------- nhắc báo cáo cho trang Tổng quan ---------- */
   function reminderSummary() {
-    const buckets = { today: [], tomorrow: [], late: [], week: [] };
+    const buckets = { today: [], tomorrow: [], late: [], week: [], doneToday: [] };
     const groups = new Map();
     const loose = [];
     R.reports.forEach((report) => {
@@ -401,6 +401,31 @@
       else if (gap === 0) buckets.today.push(item);
       else if (gap === 1) buckets.tomorrow.push(item);
       else if (gap <= 7) buckets.week.push(item);
+    });
+    /* Báo cáo định kỳ đã chốt/gửi trong hôm nay vẫn hiển thị trên thanh tác vụ nhanh
+       để kỳ đang mở không "biến mất" khỏi màn hình chính ngay khi chốt. */
+    const today = A.todayISO();
+    const doneMap = new Map();
+    R.reports.forEach((report) => {
+      if (!isDone(report) || !isRecurring(report)) return;
+      const sentToday = report.lastSentAt && A.dateISO(new Date(report.lastSentAt)) === today;
+      if (reportDue(report) !== today || (report.completedAt !== today && !sentToday)) return;
+      const key = seriesKey(report);
+      const current = doneMap.get(key);
+      if (!current || String(report.updatedAt || "") > String(current.updatedAt || "")) doneMap.set(key, report);
+    });
+    doneMap.forEach((report) => {
+      buckets.doneToday.push({
+        id: report.id,
+        title: report.title || "Báo cáo",
+        project: report.project || "",
+        category: report.category || "",
+        due: reportDue(report),
+        gap: 0,
+        reminderTime: report.reminderTime || "",
+        frequency: report.frequency || "none",
+        sent: report.status === "Sent",
+      });
     });
     const byDue = (a, b) => a.due.localeCompare(b.due) || String(a.reminderTime).localeCompare(String(b.reminderTime));
     Object.keys(buckets).forEach((key) => buckets[key].sort(byDue));
@@ -952,6 +977,47 @@
       await push();
     } catch (err) {
       A.toast(err.message || "Chưa đồng bộ được — thay đổi vẫn lưu trên máy này.", "error");
+    }
+  }
+
+  /* Hoàn tác chốt nhầm: mở lại kỳ hôm nay và gỡ kỳ kế tiếp vừa sinh (nếu chưa đụng tới). */
+  async function undoComplete(id) {
+    const report = findReport(id);
+    if (!report || !isDone(report)) return;
+    const today = A.todayISO();
+    if (report.completedAt !== today) {
+      A.toast("Chỉ hoàn tác được báo cáo đã chốt trong hôm nay.", "info");
+      return;
+    }
+    const key = seriesKey(report);
+    const due = reportDue(report);
+    const children = R.reports.filter(
+      (item) =>
+        item.id !== report.id &&
+        !isDone(item) &&
+        isRecurring(report) &&
+        seriesKey(item) === key &&
+        reportDue(item) > due &&
+        String(item.createdAt || "") === String(item.updatedAt || "")
+    );
+    R.reports = R.reports.filter((item) => !children.some((child) => child.id === item.id));
+    children.forEach((child) => {
+      if (!R.tombstones.includes(child.id)) R.tombstones.push(child.id);
+    });
+    report.status = "To-do";
+    delete report.completedAt;
+    delete report.lastProcessedDate;
+    report.updatedAt = new Date().toISOString();
+    logAction(report, "update", `Hoàn tác chốt kỳ ${shortDate(due)}`);
+    R.reports = sortReports(R.reports);
+    refresh();
+    try {
+      await push(children.map((child) => child.id));
+      A.toast("Đã hoàn tác — kỳ hôm nay đang mở lại.", "success");
+    } catch (err) {
+      A.toast(err.message || "Chưa hoàn tác được trên máy chủ.", "error");
+      await loadData().catch(() => {});
+      refresh();
     }
   }
 
@@ -2725,6 +2791,8 @@
       if (report) readyToSubmit(report);
     } else if (action === "complete") {
       if (report) completeReport(report);
+    } else if (action === "undo-complete") {
+      if (id) undoComplete(id);
     } else if (action === "extend") {
       if (report) extendReport(report, trigger.getAttribute("data-days"));
     } else if (action === "extend-menu") {

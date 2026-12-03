@@ -286,6 +286,9 @@
 .rr-dot.late { background: var(--danger); }
 .rr-dot.today { background: var(--warn); }
 .rr-dot.tomorrow { background: var(--info); }
+.rr-dot.done { background: var(--ok); }
+.rr-group.done .rr-label span { background: var(--ok-soft, var(--accent-soft)); color: var(--ok); }
+.rr-row.is-done .rr-title { color: var(--muted); text-decoration: line-through; }
 .rr-more {
   display: inline-flex; align-items: center; gap: 4px;
   margin-top: 6px; padding: 3px 0; border: none; background: none;

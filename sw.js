@@ -1,4 +1,4 @@
-const VERSION = "1.8.11";
+const VERSION = "1.8.12";
 const CACHE = `guong-${VERSION}`;
 const SHELL = [
   "./",
